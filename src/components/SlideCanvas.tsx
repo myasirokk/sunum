@@ -1,6 +1,21 @@
 "use client";
-import { useState, useId } from "react";
-import type { Slide } from "@/types/slide";
+import {
+  useState,
+  useRef,
+  useId,
+  useLayoutEffect,
+  type CSSProperties,
+  type PointerEvent,
+} from "react";
+import type { Slide, Layer } from "@/types/slide";
+import { W, H, backdrop, source, textOf } from "@/lib/layers";
+import {
+  transform,
+  handles,
+  type Gesture,
+  type Grip,
+  type Guides,
+} from "@/lib/geometry";
 
 function Landscape() {
   const id = useId().replace(/[^a-zA-Z0-9_-]/g, "");
@@ -47,119 +62,336 @@ function Landscape() {
     </svg>
   );
 }
+
+function TextBox({ layer }: { layer: Layer }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const text = textOf(layer);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    function fit() {
+      if (!el || !el.clientWidth || !el.clientHeight) return;
+      el.style.fontSize = "100%";
+      if (
+        el.scrollHeight <= el.clientHeight + 1 &&
+        el.scrollWidth <= el.clientWidth + 1
+      )
+        return;
+      let lo = 1,
+        hi = 100;
+      for (let pass = 0; pass < 7; pass++) {
+        const mid = (lo + hi) / 2;
+        el.style.fontSize = mid + "%";
+        if (
+          el.scrollHeight > el.clientHeight + 1 ||
+          el.scrollWidth > el.clientWidth + 1
+        )
+          hi = mid;
+        else lo = mid;
+      }
+      el.style.fontSize = lo + "%";
+    }
+    fit();
+    const observer = new ResizeObserver(fit);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [text, layer.size, layer.bold, layer.w, layer.h]);
+  return (
+    <div ref={ref} className="size-full">
+      {layer.role === "title" ? <h1>{text}</h1> : text}
+    </div>
+  );
+}
+
+function Weather({ effect }: { effect: Layer["motion"] }) {
+  if (effect === "clouds")
+    return (
+      <div className="clouds absolute inset-0 overflow-hidden" aria-hidden>
+        <i />
+        <i />
+        <i />
+      </div>
+    );
+  if (effect !== "snow") return null;
+  return (
+    <div aria-hidden className="absolute inset-0 overflow-hidden">
+      {Array.from({ length: 85 }, (_, i) => (
+        <i
+          key={i}
+          className="flake"
+          style={{
+            left: ((i * 37) % 101) + "%",
+            width: 0.14 + (i % 4) * 0.09 + "cqw",
+            animationDuration: 5 + (i % 7) + "s",
+            animationDelay: -(i * 1.27) + "s",
+          }}
+        />
+      ))}
+    </div>
+  );
+}
+function position(l: Layer): CSSProperties {
+  return {
+    position: "absolute",
+    left: (l.x / W) * 100 + "%",
+    top: (l.y / H) * 100 + "%",
+    width: (l.w / W) * 100 + "%",
+    height: (l.h / H) * 100 + "%",
+    transform: "rotate(" + l.rotation + "deg)",
+  };
+}
+type Props = {
+  slide: Slide;
+  index: number;
+  selected?: string;
+  onSelect?: (id: string) => void;
+  onEdit?: (id: string, patch: Partial<Layer>) => void;
+  mini?: boolean;
+};
 export default function SlideCanvas({
   slide,
   index,
-}: {
-  slide: Slide;
-  index: number;
-}) {
-  const [broken, setBroken] = useState("");
-  const [brokenLogo, setBrokenLogo] = useState("");
-  const { imageUrl, logoUrl, title, bullets } = slide;
-  const animation = slide.overlay ?? slide.animation;
-  const length = bullets.join("").length;
+  selected,
+  onSelect,
+  onEdit,
+  mini,
+}: Props) {
+  const root = useRef<HTMLElement>(null);
+  const gesture = useRef<Gesture | null>(null);
+  const [preview, setPreview] = useState<Layer>();
+  const [guides, setGuides] = useState<Guides>({});
+  const [editing, setEditing] = useState("");
+  const [draft, setDraft] = useState("");
+  const active = preview ?? slide.layers.find((l) => l.id === selected);
+  const effect = slide.overlay ?? slide.animation;
+  const shade =
+    slide.theme === "plum"
+      ? "linear-gradient(90deg,#220e33,#320f3ddb,transparent)"
+      : "linear-gradient(90deg,#041623,#091b2ed9,transparent)";
+  function point(e: PointerEvent) {
+    const r = root.current!.getBoundingClientRect();
+    return {
+      x: ((e.clientX - r.left) * W) / r.width,
+      y: ((e.clientY - r.top) * H) / r.height,
+    };
+  }
+  function begin(e: PointerEvent, l: Layer, grip: Grip) {
+    if (!onEdit || !e.isPrimary || e.button !== 0 || editing === l.id) return;
+    e.stopPropagation();
+    onSelect?.(l.id);
+    if (l.locked) return;
+    e.currentTarget.setPointerCapture(e.pointerId);
+    gesture.current = { start: point(e), layer: l, grip, pid: e.pointerId };
+  }
+  function move(e: PointerEvent) {
+    const g = gesture.current;
+    if (!g || e.pointerId !== g.pid) return;
+    const p = point(e);
+    if (!preview && Math.hypot(g.start.x - p.x, g.start.y - p.y) < 2) return;
+    const result = transform(
+      g,
+      p,
+      slide.layers,
+      e.altKey ? 0 : (6 * W) / root.current!.clientWidth,
+      e.shiftKey,
+    );
+    setPreview(result.next);
+    setGuides(result.guides);
+  }
+  function end(e: PointerEvent, commit: boolean) {
+    if (gesture.current?.pid !== e.pointerId) return;
+    if (commit && preview) onEdit?.(preview.id, preview);
+    gesture.current = null;
+    setPreview(undefined);
+    setGuides({});
+  }
+  function openText(l: Layer) {
+    if (!onEdit || l.locked || l.type !== "text") return;
+    setDraft(l.text || "");
+    setEditing(l.id);
+  }
   return (
     <article
-      className="stage relative aspect-video w-full overflow-hidden rounded-xl text-white shadow-xl"
-      aria-label={title}
+      ref={root}
+      aria-label={slide.title}
+      className={
+        "stage relative aspect-video w-full rounded-xl shadow-xl text-white " +
+        (onEdit ? "editable " : "") +
+        (mini ? "mini" : "")
+      }
+      style={{ background: backdrop(slide.background) }}
+      onPointerDown={() => onSelect?.("")}
+      onPointerMove={move}
+      onPointerUp={(e) => end(e, true)}
+      onPointerCancel={(e) => end(e, false)}
+      onLostPointerCapture={(e) => end(e, false)}
     >
-      <Landscape />
-      {imageUrl && broken !== imageUrl && (
-        <img
-          className="absolute inset-0 size-full object-cover"
-          alt=""
-          src={imageUrl}
-          referrerPolicy="no-referrer"
-          onError={() => setBroken(imageUrl)}
-        />
-      )}
-      {animation === "clouds" && (
-        <div className="clouds" aria-hidden>
-          <i />
-          <i />
-          <i />
+      <div
+        className="artboard absolute inset-0 overflow-hidden"
+        style={{ borderRadius: "inherit", isolation: "isolate" }}
+      >
+        {slide.background.type === "landscape" && (
+          <>
+            <Landscape />
+            <div className="absolute inset-0" style={{ background: shade }} />
+          </>
+        )}
+        {slide.layers.map((original) => {
+          const l = original.id === preview?.id ? preview : original;
+          const src = source(slide, l);
+          const typing = editing === l.id && !!onEdit;
+          const style: CSSProperties = {
+            ...position(l),
+            color: l.color,
+            opacity: l.opacity,
+            zIndex: l.zIndex,
+            fontSize: (l.size / W) * 100 + "cqw",
+            fontWeight: l.bold ? 700 : 400,
+            textAlign: l.align,
+            pointerEvents: !onEdit || l.locked ? "none" : "auto",
+          };
+          return (
+            <div
+              key={l.id}
+              data-layer={l.id}
+              data-kind={l.type}
+              className="layer"
+              style={style}
+              onPointerDown={(e) => begin(e, l, "move")}
+              onDoubleClick={() => openText(l)}
+            >
+              {typing ? (
+                <textarea
+                  aria-label="Yerinde metin"
+                  autoFocus
+                  className="inline-editor"
+                  value={draft}
+                  maxLength={20000}
+                  onChange={(e) => setDraft(e.target.value)}
+                  onPointerDown={(e) => e.stopPropagation()}
+                  onBlur={() => {
+                    if (editing === l.id && draft !== l.text)
+                      onEdit?.(l.id, { text: draft });
+                    setEditing("");
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === "Escape") {
+                      e.preventDefault();
+                      setEditing("");
+                    } else if (e.key === "Enter" && (e.ctrlKey || e.metaKey))
+                      e.currentTarget.blur();
+                  }}
+                />
+              ) : (
+                <div
+                  className={
+                    "layer-content " +
+                    (l.motion === "fade" ||
+                    (effect === "fade" && l.type === "text")
+                      ? "fade"
+                      : "")
+                  }
+                >
+                  {l.type === "text" && <TextBox layer={l} />}
+                  {l.type === "shape" && (
+                    <div
+                      data-accent={l.role === "accent" ? "" : undefined}
+                      className="size-full"
+                      style={{
+                        background: l.color,
+                        borderRadius: l.shape === "ellipse" ? "50%" : 0,
+                      }}
+                    />
+                  )}
+                  {src && (
+                    <>
+                      <img
+                        key={src}
+                        src={src}
+                        alt={l.type === "logo" ? "Logo" : ""}
+                        referrerPolicy="no-referrer"
+                        draggable={false}
+                        className="size-full"
+                        style={{ objectFit: l.fit }}
+                        onError={(e) => {
+                          e.currentTarget.hidden = true;
+                        }}
+                      />
+                      {l.role === "image" && (
+                        <div
+                          className="absolute inset-0"
+                          style={{ background: shade }}
+                        />
+                      )}
+                    </>
+                  )}
+                  {l.type === "scene" && <Landscape />}
+                  {!mini && <Weather effect={l.motion} />}
+                </div>
+              )}
+            </div>
+          );
+        })}
+      </div>
+      {!mini && (
+        <div className="absolute inset-0 pointer-events-none overflow-hidden rounded-[inherit]">
+          <Weather effect={effect} />
         </div>
       )}
-      <div
-        className={
-          slide.theme === "plum"
-            ? "absolute inset-0 bg-linear-to-r from-[#220e33] via-[#320f3ddb] to-transparent"
-            : "absolute inset-0 bg-linear-to-r from-[#041623] via-[#091b2ed9] to-transparent"
-        }
-      />
-      {animation === "snow" && (
-        <div aria-hidden className="absolute inset-0">
-          {Array.from({ length: 85 }, (_, i) => (
-            <i
-              className="flake"
-              key={i}
+      {!mini && (
+        <small className="absolute bottom-[5%] right-[5%] pointer-events-none text-[1.4cqw]">
+          {String(index + 1).padStart(2, "0")}
+        </small>
+      )}
+      {!mini && (
+        <div className="source-link absolute bottom-[1%] left-[7%] max-w-[80%] truncate text-[1cqw]">
+          {[slide.credit, ...slide.layers.map((l) => l.credit)].map(
+            (c, i) =>
+              c && (
+                <a key={i} href={c.url} target="_blank" rel="noreferrer">
+                  {c.label} ↗{" "}
+                </a>
+              ),
+          )}
+        </div>
+      )}
+      {onEdit && active && !active.locked && !editing && (
+        <div className="selection" style={position(active)}>
+          {handles.map((g) => (
+            <button
+              key={g}
+              aria-label={"Boyut " + g}
+              className="grip"
+              data-handle={g}
               style={{
-                left: ((i * 37) % 101) + "%",
-                width: 0.14 + (i % 4) * 0.09 + "cqw",
-                animationDuration: 5 + (i % 7) + "s",
-                animationDelay: -(i * 1.27) + "s",
+                cursor: g + "-resize",
+                left: g.includes("w") ? 0 : g.includes("e") ? "100%" : "50%",
+                top: g.includes("n") ? 0 : g.includes("s") ? "100%" : "50%",
               }}
+              onPointerDown={(e) => begin(e, active, g)}
             />
           ))}
+          <button
+            aria-label="Döndür"
+            className="grip rotate-grip"
+            onPointerDown={(e) => begin(e, active, "rotate")}
+          >
+            ↻
+          </button>
         </div>
       )}
-      {logoUrl && brokenLogo !== logoUrl && (
-        <img
-          alt="Logo"
-          onError={() => setBrokenLogo(logoUrl)}
-          src={logoUrl}
-          referrerPolicy="no-referrer"
-          className="absolute right-[5%] top-[7%] h-[10%] max-w-[20%] object-contain"
+      {guides.x !== undefined && (
+        <i
+          className="guide"
+          style={{ left: (guides.x / W) * 100 + "%", width: 1, height: "100%" }}
         />
       )}
-      <div
-        className={
-          "absolute inset-y-[6%] left-[7%] flex w-[67%] flex-col wrap-anywhere " +
-          (slide.layout === "bottom" ? "justify-end " : "justify-center ") +
-          (animation === "fade" ? "fade" : "")
-        }
-      >
-        <span
-          data-accent=""
-          className="mb-[2cqw] h-[.4cqw] w-[5cqw] bg-orange-300"
+      {guides.y !== undefined && (
+        <i
+          className="guide"
+          style={{ top: (guides.y / H) * 100 + "%", height: 1, width: "100%" }}
         />
-        <h1
-          style={{
-            fontSize:
-              (title.length > 48 ? 3.6 : title.length > 26 ? 4.7 : 6) + "cqw",
-          }}
-          className="font-semibold tracking-tight leading-[1.07]"
-        >
-          {title}
-        </h1>
-        <ul
-          style={{
-            fontSize: (length > 300 ? 1.38 : length > 160 ? 1.68 : 2) + "cqw",
-          }}
-          className="mt-[2.2cqw] space-y-[.72cqw] leading-tight text-slate-100"
-        >
-          {bullets.map((b, i) => (
-            <li key={i} className="flex gap-[1cqw]">
-              <span className="text-orange-300">•</span>
-              {b}
-            </li>
-          ))}
-        </ul>
-      </div>
-      {slide.credit && (
-        <a
-          className="source-link absolute bottom-[1.5%] left-[7%] max-w-[80%] truncate text-[1.05cqw] text-white/85"
-          href={slide.credit.url}
-          target="_blank"
-          rel="noreferrer"
-        >
-          {slide.credit.label} ↗
-        </a>
       )}
-      <small className="absolute bottom-[5%] right-[5%] text-[1.4cqw]">
-        {String(index + 1).padStart(2, "0")}
-      </small>
     </article>
   );
 }
