@@ -1,0 +1,245 @@
+@import "tailwindcss";
+body {
+  background: #f3f5fa;
+  color: #192339;
+  font-family: Arial, sans-serif;
+}
+@layer components {
+  button {
+    @apply cursor-pointer rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-medium transition hover:border-indigo-400 disabled:cursor-default disabled:opacity-45;
+  }
+}
+.stage {
+  container-type: inline-size;
+  background: #102339;
+  animation: enter 0.34s ease-out;
+}
+.fade {
+  animation: appear 1s ease both;
+}
+.flake {
+  position: absolute;
+  top: -2%;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: #fffd;
+  animation: fall linear infinite;
+}
+.clouds i {
+  position: absolute;
+  top: 15%;
+  left: -45%;
+  width: 45%;
+  height: 15%;
+  background: radial-gradient(ellipse, #ffffffd9, transparent 68%);
+  filter: blur(1cqw);
+  animation: drift 27s linear infinite;
+  animation-delay: -19s;
+}
+.clouds i:nth-child(2) {
+  top: 25%;
+  animation-delay: -11s;
+  animation-duration: 21s;
+}
+.clouds i:nth-child(3) {
+  top: 7%;
+  animation-delay: -29s;
+  animation-duration: 34s;
+}
+@keyframes drift {
+  to {
+    transform: translateX(150cqw);
+  }
+}
+@keyframes fall {
+  to {
+    transform: translate(4cqw, 60cqw);
+  }
+}
+@keyframes enter {
+  from {
+    opacity: 0.3;
+    transform: translateY(7px);
+  }
+}
+@keyframes appear {
+  from {
+    opacity: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  * {
+    animation: none !important;
+    transition: none !important;
+  }
+}
+.inspector label {
+  display: block;
+  font-weight: 600;
+  font-size: 13px;
+}
+.inspector small {
+  display: block;
+  font-size: 11px;
+  font-weight: 400;
+  color: #52647c;
+  margin-top: 4px;
+}
+.inspector textarea,
+.inspector select {
+  display: block;
+  width: 100%;
+  border: 1px solid #dce1ec;
+  border-radius: 9px;
+  padding: 9px 10px;
+  margin-top: 6px;
+  font-weight: 400;
+  line-height: 1.5;
+  resize: vertical;
+  background: #fafbfe;
+}
+.inspector textarea:focus,
+.inspector select:focus {
+  outline: 2px solid #8176fb;
+}
+.film {
+  scrollbar-width: thin;
+  scrollbar-color: #c1c9db transparent;
+}
+
+body:has(.presenter[open]) {
+  overflow: hidden;
+}
+.presenter[open] {
+  position: fixed;
+  inset: 0;
+  margin: 0;
+  padding: 0;
+  width: 100vw;
+  height: 100dvh;
+  max-width: none;
+  max-height: none;
+  border: 0;
+  background: #000;
+  color: white;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+}
+.presenter::backdrop {
+  background: #000;
+}
+.show-frame {
+  width: min(100vw, 177.777778dvh);
+}
+.presenter .stage,
+.print-deck .stage {
+  border-radius: 0;
+  box-shadow: none;
+}
+.show-controls {
+  position: absolute;
+  bottom: 4%;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  white-space: nowrap;
+  background: #101628db;
+  border: 1px solid #ffffff33;
+  border-radius: 16px;
+  padding: 6px 10px;
+  transition: opacity 0.22s;
+  font-size: 14px;
+}
+.show-controls button {
+  background: transparent;
+  border: none;
+  color: white;
+  font-size: 16px;
+}
+.show-controls button:hover {
+  background: #ffffff24;
+}
+.presenter.idle {
+  cursor: none;
+}
+.presenter.idle .show-controls {
+  opacity: 0;
+}
+.stage .source-link {
+  display: none;
+}
+.presenter .source-link,
+.print-deck .source-link {
+  display: block;
+}
+.print-deck {
+  position: fixed;
+  left: -15000px;
+  top: 0;
+  pointer-events: none;
+  width: 1280px;
+  color: white;
+  font-weight: 400;
+  letter-spacing: normal;
+}
+.print-deck .stage {
+  height: 720px;
+  animation: none;
+}
+.print-deck .fade {
+  animation: none;
+}
+.print-deck .flake,
+.print-deck .clouds i {
+  animation-play-state: paused;
+}
+@page {
+  size: 1280px 720px;
+  margin: 0;
+}
+@media print {
+  html,
+  body,
+  body:has(.presenter[open]),
+  main,
+  main > header {
+    display: block !important;
+    height: auto !important;
+    min-height: 0 !important;
+    padding: 0 !important;
+    margin: 0 !important;
+    border: none !important;
+    overflow: visible !important;
+  }
+  body > *:not(main):not(#root),
+  main > *:not(header),
+  main > header > *:not(.print-deck),
+  dialog::backdrop {
+    display: none !important;
+  }
+  .print-deck {
+    position: static;
+    width: 100%;
+    print-color-adjust: exact;
+    -webkit-print-color-adjust: exact;
+  }
+  .print-deck .stage {
+    break-inside: avoid;
+    break-after: page;
+  }
+  .print-deck .stage:last-child {
+    break-after: auto;
+  }
+}
+@media screen {
+  main {
+    padding: env(safe-area-inset-top) env(safe-area-inset-right)
+      env(safe-area-inset-bottom) env(safe-area-inset-left);
+  }
+  .show-controls {
+    bottom: max(4%, env(safe-area-inset-bottom));
+  }
+}

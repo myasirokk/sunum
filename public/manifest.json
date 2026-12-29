@@ -1,0 +1,17 @@
+{
+  "id": "/",
+  "name": "AI Presentation Studio",
+  "short_name": "AI Studio",
+  "description": "Türkçe komutlarla sunum oluşturun, düzenleyin ve paylaşın.",
+  "lang": "tr",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#f3f5fa",
+  "theme_color": "#4f39f6",
+  "icons": [
+    {"src": "/icons/studio-192.png", "type": "image/png", "sizes": "192x192", "purpose": "any"},
+    {"src": "/icons/studio-512.png", "type": "image/png", "sizes": "512x512", "purpose": "any"},
+    {"src": "/icons/maskable-512.png", "type": "image/png", "sizes": "512x512", "purpose": "maskable"}
+  ]
+}
