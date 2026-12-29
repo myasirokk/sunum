@@ -1,5 +1,6 @@
 import PptxGenJS from "pptxgenjs";
-import type { Slide } from "@/types/slide";
+import type { Slide, Layer } from "@/types/slide";
+import { source, textOf } from "./layers";
 
 const W = 1280,
   H = 720;
@@ -32,32 +33,28 @@ function readImage(url: string): Promise<HTMLImageElement | null> {
     image.src = url;
   });
 }
-async function background(
-  slide: Slide,
-  stage: Element | null,
-  photo: HTMLImageElement | null,
-) {
-  const ctx = surface(W, H);
-  let image = photo;
+async function landscape(stage: Element | null) {
   const svg = stage?.querySelector("svg")?.cloneNode(true);
-  if (!image && svg instanceof SVGElement) {
-    svg.setAttribute("width", String(W));
-    svg.setAttribute("height", String(H));
-    image = await readImage(
-      "data:image/svg+xml;charset=utf-8," +
-        encodeURIComponent(new XMLSerializer().serializeToString(svg)),
-    );
-  }
-  if (image) {
-    const scale = Math.max(W / image.naturalWidth, H / image.naturalHeight);
-    const w = image.naturalWidth * scale,
-      h = image.naturalHeight * scale;
-    ctx.drawImage(image, (W - w) / 2, (H - h) / 2, w, h);
-  } else {
-    ctx.fillStyle = "#17364b";
-    ctx.fillRect(0, 0, W, H);
-  }
-  const effect = slide.overlay ?? slide.animation;
+  if (!(svg instanceof SVGElement)) return null;
+  svg.setAttribute("width", String(W));
+  svg.setAttribute("height", String(H));
+  return readImage(
+    "data:image/svg+xml;charset=utf-8," +
+      encodeURIComponent(new XMLSerializer().serializeToString(svg)),
+  );
+}
+function shade(ctx: CanvasRenderingContext2D, slide: Slide) {
+  const grad = ctx.createLinearGradient(0, 0, ctx.canvas.width, 0);
+  const plum = slide.theme === "plum";
+  grad.addColorStop(0, plum ? "#220e33" : "#041623");
+  grad.addColorStop(0.5, plum ? "#320f3ddb" : "#091b2ed9");
+  grad.addColorStop(1, "#00000000");
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, ctx.canvas.width, ctx.canvas.height);
+}
+function weather(ctx: CanvasRenderingContext2D, effect: Layer["motion"]) {
+  ctx.save();
+  ctx.scale(ctx.canvas.width / W, ctx.canvas.height / H);
   if (effect === "clouds") {
     for (const [x, y] of [
       [1060, 160],
@@ -75,13 +72,6 @@ async function background(
       ctx.restore();
     }
   }
-  const grad = ctx.createLinearGradient(0, 0, W, 0);
-  const plum = slide.theme === "plum";
-  grad.addColorStop(0, plum ? "#220e33" : "#041623");
-  grad.addColorStop(0.5, plum ? "#320f3ddb" : "#091b2ed9");
-  grad.addColorStop(1, "#00000000");
-  ctx.fillStyle = grad;
-  ctx.fillRect(0, 0, W, H);
   if (effect === "snow") {
     ctx.fillStyle = "#ffffffcd";
     for (let i = 1; i <= 85; i++) {
@@ -96,124 +86,141 @@ async function background(
       ctx.fill();
     }
   }
-  return ctx.canvas.toDataURL("image/jpeg", 0.93);
+  ctx.restore();
 }
-
+function visual(l: Layer, img: HTMLImageElement, s: Slide) {
+  const ctx = surface(
+    Math.max(1, Math.round(l.w)),
+    Math.max(1, Math.round(l.h)),
+  );
+  const ratio = (l.fit === "cover" ? Math.max : Math.min)(
+    l.w / img.naturalWidth,
+    l.h / img.naturalHeight,
+  );
+  const w = img.naturalWidth * ratio,
+    h = img.naturalHeight * ratio;
+  ctx.drawImage(img, (l.w - w) / 2, (l.h - h) / 2, w, h);
+  if (l.role === "image") shade(ctx, s);
+  return ctx.canvas.toDataURL("image/png");
+}
 export async function exportPowerPoint(slides: Slide[], root: HTMLElement) {
   const pptx = new PptxGenJS();
   pptx.layout = "LAYOUT_WIDE";
   pptx.author = "AI Presentation Studio";
   pptx.title = slides[0]?.title || "Sunum";
-  const missed: number[] = [];
+  const missed = new Set<number>();
   for (const [index, s] of slides.entries()) {
     const slide = pptx.addSlide();
-    const stage = root.children.item(index);
-    const [photo, logo] = await Promise.all([
-      s.imageUrl ? readImage(s.imageUrl) : null,
-      s.logoUrl ? readImage(s.logoUrl) : null,
-    ]);
-    if ((s.imageUrl && !photo) || (s.logoUrl && !logo)) missed.push(index + 1);
+    const scene = await landscape(root.children.item(index));
+    const bg = s.background;
+    const ctx = surface(W, H);
+    ctx.fillStyle = bg.type === "black" ? "#000000" : bg.color;
+    if (bg.type === "gradient") {
+      const g = ctx.createLinearGradient(140, -140, 1140, 860);
+      g.addColorStop(0, bg.color);
+      g.addColorStop(1, bg.end);
+      ctx.fillStyle = g;
+    }
+    ctx.fillRect(0, 0, W, H);
+    if (bg.type === "landscape" && scene) {
+      ctx.drawImage(scene, 0, 0, W, H);
+      shade(ctx, s);
+    }
     slide.addImage({
-      data: await background(s, stage, photo),
+      data: ctx.canvas.toDataURL("image/jpeg", 0.94),
       x: 0,
       y: 0,
       w: W / px,
       h: H / px,
-      altText: "Arka plan",
     });
-    if (logo) {
-      const scale = Math.min(
-        (W * 0.2) / logo.naturalWidth,
-        (H * 0.1) / logo.naturalHeight,
-      );
-      const w = logo.naturalWidth * scale,
-        h = logo.naturalHeight * scale;
-      const logoCanvas = surface(Math.ceil(w * 3), Math.ceil(h * 3));
-      logoCanvas.drawImage(
-        logo,
-        0,
-        0,
-        logoCanvas.canvas.width,
-        logoCanvas.canvas.height,
-      );
-      slide.addImage({
-        data: logoCanvas.canvas.toDataURL("image/png"),
-        x: (W * 0.95 - w) / px,
-        y: (H * 0.07) / px,
-        w: w / px,
-        h: h / px,
-        altText: "Logo",
-      });
-    }
-    // Measure the print sheet to retain the selected layout while keeping text editable.
-    const heading = stage?.querySelector("h1");
-    if (!stage || !heading) {
-      slide.addText(s.title, {
-        x: 0.94,
-        y: 1.4,
-        w: 9,
-        h: 1.8,
-        fontFace: "Arial",
-        fontSize: 34,
-        bold: true,
-        color: "FFFFFF",
-        fit: "shrink",
-      });
-      if (s.bullets.length)
-        slide.addText(s.bullets.map((b) => "•  " + b).join("\n"), {
-          x: 0.94,
-          y: 3.4,
-          w: 9,
-          h: 3.4,
+    const overlay = (
+      motion: Layer["motion"],
+      box: {
+        x: number;
+        y: number;
+        w: number;
+        h: number;
+        transparency?: number;
+      },
+    ) => {
+      if (motion !== "snow" && motion !== "clouds") return;
+      const top = surface(W, H);
+      weather(top, motion);
+      slide.addImage({ ...box, data: top.canvas.toDataURL("image/png") });
+    };
+    for (const l of s.layers) {
+      const transparency = Math.round((1 - l.opacity) * 100);
+      const box = {
+        x: l.x / px,
+        y: l.y / px,
+        w: l.w / px,
+        h: l.h / px,
+        rotate: (l.rotation + 360) % 360,
+      };
+      const color = l.color.slice(1);
+      if (l.type === "text") {
+        slide.addText(textOf(l), {
+          ...box,
           fontFace: "Arial",
-          fontSize: 18,
-          color: "FFFFFF",
+          fontSize: l.size * 0.73,
+          color,
+          transparency,
+          margin: 0,
+          bold: l.bold,
+          align: l.align,
           valign: "top",
+          paraSpaceAfter: 0,
           fit: "shrink",
         });
-      continue;
+      } else if (l.type === "shape") {
+        slide.addShape(
+          l.shape === "ellipse" ? pptx.ShapeType.ellipse : pptx.ShapeType.rect,
+          {
+            ...box,
+            fill: { color, transparency },
+            line: { transparency: 100 },
+          },
+        );
+      } else {
+        const url = source(s, l);
+        const image =
+          l.type === "scene" ? scene : url ? await readImage(url) : null;
+        if (image)
+          slide.addImage({ ...box, data: visual(l, image, s), transparency });
+        else missed.add(index + 1);
+      }
+      overlay(l.motion, { ...box, transparency });
     }
-    const origin = stage.getBoundingClientRect();
-    const box = (node: Element) => {
-      const r = node.getBoundingClientRect();
-      return {
-        x: (r.left - origin.left) / px,
-        y: (r.top - origin.top) / px,
-        w: r.width / px,
-        h: r.height / px,
-      };
-    };
-    const accent = heading.previousElementSibling;
-    if (accent?.hasAttribute("data-accent"))
-      slide.addShape(pptx.ShapeType.rect, {
-        ...box(accent),
-        fill: { color: "FDBA74" },
-        line: { transparency: 100 },
-      });
-    for (const el of stage.querySelectorAll("h1,li,small,.source-link")) {
-      const title = el.tagName === "H1",
-        credit = el.tagName === "A",
-        bullet = el.tagName === "LI";
-      const text = bullet
-        ? "•  " + el.textContent?.slice(1)
-        : el.textContent || "";
-      const fontSize = parseFloat(getComputedStyle(el).fontSize) * 0.72;
-      const rect = box(el);
-      slide.addText(text, {
-        ...rect,
-        w: rect.w + 0.14,
-        margin: 0,
-        fontFace: "Arial",
-        fontSize,
-        bold: title,
-        color: "FFFFFF",
-        valign: "middle",
-        fit: "shrink",
-        paraSpaceAfter: 0,
-        ...(credit && s.credit ? { hyperlink: { url: s.credit.url } } : {}),
-      });
-    }
+    overlay(s.overlay ?? s.animation, { x: 0, y: 0, w: W / px, h: H / px });
+    slide.addText(String(index + 1).padStart(2, "0"), {
+      x: 12.4,
+      y: 6.88,
+      w: 0.6,
+      h: 0.3,
+      color: "FFFFFF",
+      margin: 0,
+      fontSize: 12,
+    });
+    const credits = [s.credit, ...s.layers.map((l) => l.credit)].filter(
+      (c) => !!c,
+    );
+    if (credits.length)
+      slide.addText(
+        credits.map((c) => ({
+          text: c.label + "  ",
+          options: { hyperlink: { url: c.url } },
+        })),
+        {
+          x: 0.93,
+          y: 7.15,
+          w: 11,
+          h: 0.22,
+          color: "FFFFFF",
+          fontSize: 9,
+          fit: "shrink",
+        },
+      );
   }
   await pptx.writeFile({ fileName: "sunum.pptx", compression: true });
-  return missed;
+  return [...missed];
 }

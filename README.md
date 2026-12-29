@@ -1,4 +1,4 @@
-# AI Presentation Studio · Faz 4
+# AI Presentation Studio · Faz 5
 
 ## Yerel kurulum
 
@@ -7,6 +7,39 @@ Node.js 22.13+ ve npm ile proje klasöründe `npm ci` ve ardından `npm run dev`
 Anahtarsız kullanımda Türkçe örnek komutları yerel ajan işler. Gemini için `.env.example` dosyasını `.env.local` olarak kopyalayın, `GEMINI_API_KEY` girin ve sunucuyu yeniden başlatın. Modeli `GEMINI_MODEL` ile değiştirebilirsiniz. Google projenizin kota ve ücretlendirme ayarlarını kontrol edin. Gemini 429 yanıtında en fazla iki yeniden deneme yapılır. Sağlayıcı yanıt vermezse yerel demo çalışır.
 
 İsteğe bağlı `UNSPLASH_ACCESS_KEY` ile arama önce Unsplash'a gider. Sonraki kaynaklar Wikimedia Commons ve Openverse'tür. Arama için internet gerekir. Yayından önce kaynak ve lisans bilgilerini kontrol edin. Anahtarlar yalnızca sunucuda kullanılır. Bunları istemci değişkenlerine veya sürüm kontrolüne koymayın.
+
+## Faz 5 · Serbest tuval
+
+Proje bu oturumda hazırlanan Faz 4 kaynaklarına dayanır. GitHub üzerindeki myasirokk/sunum deposuyla güncel farklar doğrulanmadı. Projeyi mevcut değişikliklerinizle birleştirmeden önce kendi dalınızda farkları kontrol edin. Faz 5 yeni paket gerektirmez.
+
+### Kullanım
+
+- Bir slaytın içindeki öğeyi veya sağdaki katman satırını seçin. Sekiz tutamaç dört köşeyi ve dört kenarın ortasını kontrol eder. Taşırken merkez ve kenar hizaları turkuaz gösterilir. Alt tuşu hizalamayı geçici kapatır. Üstteki döndürme tutamacını Shift ile sürüklemek açıyı 15 derecelik adımlara yuvarlar.
+- Metne çift tıklayın. Ctrl/⌘ + Enter veya kutunun dışına tıklama kaydeder. Esc değişikliği iptal eder. Sağ panelden değerleri girip Enter ile uygulayabilirsiniz. Metin dar kutuda otomatik küçülür.
+- Ok tuşları 1 birim, Shift ile 10 birim taşır. Delete seçimi siler. Ctrl/⌘ + D çoğaltır. Ctrl/⌘ + Z geri alır. Ctrl/⌘ + Shift + Z veya Ctrl/⌘ + Y yineler. Metin alanında tarayıcının standart kısayolları geçerlidir.
+- Kilitli öğeyi sağ listeden seçip kilidini açın. Katman numaraları arkadan öne gider. Üstteki katman öndedir. Tüm sayfalara kopyalama diğer slaytlara bağımsız kopyalar ekler. Bir seferde geri alınır. Tekrar uygularsanız yeni kopyalar eklenir.
+- İlk ana fotoğraf slaytın tamamına yerleşir. Sonrakiler ayrı öğelerdir. Seçili görseli değiştirmek için aynı türü yükleyin. Aynı türde yeni katman eklemek için önce seçimi kaldırın. Arka plan katmanların altındadır. Tam boy bir fotoğraf veya sahne varsa zemin rengini görmek için onu küçültün ya da silin.
+
+### Anahtarsız komut örnekleri
+
+| Komut | Sonuç |
+| --- | --- |
+| `metin ekle: Enerji 2030` | Yeni metin açar. |
+| `konum 160 200; boyut 720 160; 15 derece döndür` | Seçili katmanı tek adımda düzenler. |
+| `katman 2 sağa 40` | İkinci katmanı taşır. |
+| `2. sayfaya başlığı 30 derece döndür` | İkinci slaytın başlığını hedefler. |
+| `daire ekle #ff9900; boyut 240 240; ortala` | Ortalanmış bir daire oluşturur. |
+| `arka plan #0f172a #6336cc` | Gradyan oluşturur. |
+| `siyah sahne` | Arka planı siyah yapar. |
+| `opaklık 60`, `hareket kar`, `öne getir`, `tüm sayfalara kopyala` | Seçili öğeyi düzenler. |
+
+Tanımlı komutlar tarayıcıda çalışır. Diğer istekler önceki ajan yolunu kullanır. Gemini açıksa edit_layer aracı için katman konumları, tipleri, görsel özellikleri, kimlikleri ve her katmanın en fazla 180 karakterlik metin özeti eklenir. Yüklenmiş medya verileri katman özetinden çıkarılır. Model işlemleri Zod doğrulamasından geçer. Anahtarsız mod her doğal dil ifadesini yorumlamaz.
+
+### Veri ve uyumluluk
+
+Koordinatlar 1280 × 720 tasarım alanındadır. Dönüş merkezi kutunun ortasıdır. Opaklık 0–1 aralığındadır. v3 JSON ve yerel kayıt anahtarı korunur. Katmansız kayıtlar açılırken dönüştürülür. Bir kez oluşan katmanlar tekrar üretilmez. Bağlı ana görsel ve logo verileri üst düzey imageUrl ve logoUrl alanlarında tek kopya saklanır. Eski alanlara sığmayan metinler layers içinde korunur. Faz 4 ile yeniden kayıt almak yeni katmanları silebileceğinden önce JSON yedeği indirin.
+
+Katman sayısı için özel bir üst sınır yoktur. Faz 4’ün 12 slayt sınırı, cihazın depolama kapasitesi, 128 MiB yedek içe aktarma sınırı ve oturum başına son 80 düzenleme adımı geçerlidir. Her metin kutusu en çok 20.000 karakter alır. Geçmiş sayfa yenilendiğinde sıfırlanır. PDF ve PPTX hareketleri statik gösterir. PPTX yazı ölçüleri görüntüleyiciye göre farklılaşabilir.
 
 ## Faz 4 · Web yayını
 
@@ -83,7 +116,7 @@ Yenileme, iptal, ödemesiz süre, iade ve geri alma olaylarını App Store Serve
 ## Faz 3 testleri
 
 1. **Sunum** — Örnek sunumun ilk slaytına bulut, ikinciye kar ekleyin. “Sunumu başlat” seçili slaytı açar. Sağ ve sol oklarla ilerleyip geri dönün. Geçişleri ve efektleri kontrol edin. Esc ile düzenleyiciye dönün. Tarayıcı tam ekrana izin vermezse sunum pencereyi kaplar. Hareketi azalt seçeneği açıksa animasyonlar durur.
-2. **JSON** — Cihazdan logo ve fotoğraf yükleyin. İkinci slayttayken “JSON indir” ile sunum.json dosyasını alın. Sunumu sıfırlayıp “Geri yükle” ile dosyayı seçin ve onaylayın. Slayt sırası, seçili sayfa, efektler, metin ve yüklenen dosyalar geri gelmeli. Bozuk JSON, 5 MiB üzerinde dosya, geçersiz slayt veya hatalı seçim reddedilir. Geçerli sunum korunur. Faz 2 yerel kaydı ile sürüm 3 yedekleri desteklenir. Yedek sohbeti ve API anahtarlarını içermez. Harici görseller URL olarak saklanır.
+2. **JSON** — Cihazdan logo ve fotoğraf yükleyin. İkinci slayttayken “JSON indir” ile sunum.json dosyasını alın. Sunumu sıfırlayıp “Geri yükle” ile dosyayı seçin ve onaylayın. Slayt sırası, seçili sayfa, efektler, metin ve yüklenen dosyalar geri gelmeli. Bozuk JSON, 128 MiB üzerinde dosya, geçersiz slayt veya hatalı seçim reddedilir. Geçerli sunum korunur. Faz 2 yerel kaydı ile sürüm 3 yedekleri desteklenir. Yedek sohbeti ve API anahtarlarını içermez. Harici görseller URL olarak saklanır.
 3. **Yazdır / PDF** — Baskı penceresinde PDF olarak kaydetmeyi seçin. Kenar boşluklarını ve üst-alt bilgileri kapatın, arka plan grafiklerini açın. CSS sayfa boyutunu destekleyen tarayıcıda her slayt 16:9 ayrı bir sayfadır. Editör ve sohbet görünmemeli. Diğer yazıcılarda yatay yön ve sayfaya sığdırma seçin.
 4. **PPTX indir** — sunum.pptx dosyasını PowerPoint veya LibreOffice Impress ile açın. Slayt sırasını, 16:9 oranını, logo ve arka planları kontrol edin. Başlık ve maddeleri ayrı metin kutularında düzenleyin. PDF ve PPTX statiktir. Animasyonlar sunum modunda oynar. Harici görsellerin PPTX içine gömülmesi için sunucu tarayıcıya CORS izni vermelidir. Alınamayan görsellerin slayt numaraları bildirilir. Arka plan yoksa manzara kullanılır. İlgili görseli cihazdan yükleyip tekrar deneyebilirsiniz.
 5. **Görsel boyutu** — Ayrıntılı bir fotoğraf yükleyin. Her çözünürlükte WebP kalitesi sırasıyla 82, 68 ve 55 olarak denenir. İlk uygun çıktı döner. Ancak üçü de bütçeyi aşarsa daha küçük çözünürlüğe geçilir.
@@ -122,3 +155,11 @@ Her komutta aynı slayta ilk arama uygulanır. En çok dört farklı geçerli sl
 Temiz kurulum, tip kontrolü ve Webpack derlemesi geçti. Chromium üzerinden tam ekran, son slayttan geri dönüş, Esc, JSON geri yükleme ve bozuk dosya reddi sınandı. PDF ve PPTX dosyalarında sayfa sayısı ve metinler kontrol edildi. PPTX dosyası programatik olarak okundu. Masaüstü PowerPoint görünümü ayrıca doğrulanmadı. Üç WebP kalite düzeyi de test edildi. Çoklu Gemini çağrıları ve görsel arama sınırları simüle edilmiş sağlayıcı yanıtlarıyla test edildi. Canlı sağlayıcı hesabı kullanılmadı.
 
 Faz 4 için Chromium üzerinde manifest, simge ölçüleri, bağlantı uyarısı, v2 kayıt taşıma, kota uyarısı, eksik DOM öğeleriyle PPTX ve mobil web paketi sınandı. Upstash yanıtları simüle edildi. Android ve iOS proje üretimi denendi. Vercel dağıtımı, fiziksel cihazda derleme, imzalama, mağaza gönderimi ve satın alma entegrasyonu yapılmadı.
+
+## Kısa test listesi
+
+1. v3 JSON ve eski yerel kaydı açın. Başlık, maddeler, logo, fotoğraf, kaynak, tema ve efektleri kontrol edin. Yenilemede katman sayısı değişmemeli.
+2. Bir metni çift tıklayıp düzenleyin. Esc ile iptali ve Ctrl/⌘ + Enter ile kaydı deneyin.
+3. Döndürülmüş öğeyi sekiz tutamaçtan boyutlandırın. Taşıma sırasında hizalama çizgilerini, Alt ile serbest taşımayı ve Shift ile açıyı kontrol edin.
+4. Kilitlemeyi, katman sırasını ve tüm sayfalara kopyalamayı deneyin. Geri al ve yinele ile kopyalar birlikte değişmeli.
+5. Bir katmanı komutla değiştirin. Başlık komutu sonrasında diğer katmanların koordinatları korunmalı. JSON yedeğini tekrar açın ve sunum, PDF, PPTX çıktılarını karşılaştırın.

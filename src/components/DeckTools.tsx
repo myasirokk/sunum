@@ -1,4 +1,5 @@
 "use client";
+import { migrateSlide } from "@/lib/layers";
 import { useRef, useState } from "react";
 import { deckSchema, type Slide } from "@/types/slide";
 import SlideCanvas from "./SlideCanvas";
@@ -38,17 +39,17 @@ export default function DeckTools({
     onWorking(true);
     setNotice("");
     try {
-      if (file.size > 5 * 1024 * 1024) throw Error();
+      if (file.size > 128 * 1024 * 1024) throw Error();
       const raw = JSON.parse(await file.text());
       if (raw.version !== undefined && raw.version !== 3) throw Error();
       const deck = deckSchema.parse(raw);
       if (
         window.confirm("Geçerli sunum ve sohbet bu yedekle değiştirilsin mi?")
       )
-        restore(deck.slides, deck.index);
+        restore(deck.slides.map(migrateSlide), deck.index);
     } catch {
       setNotice(
-        "Yedek açılamadı. En fazla 5 MB geçerli bir sunum JSON dosyası seçin.",
+        "Yedek açılamadı. En fazla 128 MB geçerli bir sunum JSON dosyası seçin.",
       );
     } finally {
       onWorking(false);

@@ -5,9 +5,22 @@ import Presenter from "@/components/Presenter";
 import DeckTools from "@/components/DeckTools";
 import SlideCanvas from "@/components/SlideCanvas";
 import SlideInspector from "@/components/SlideInspector";
-import { deckSchema, type Slide } from "@/types/slide";
+import {
+  apply,
+  applyTool,
+  command as runCommand,
+  type Frame,
+  type Action,
+} from "@/lib/editor";
+import { migrateSlide, mergeAgent, clamp } from "@/lib/layers";
+import {
+  deckSchema,
+  canvasTool,
+  type Slide,
+  type LegacySlide,
+} from "@/types/slide";
 
-const initial: Slide[] = [
+const initial: LegacySlide[] = [
   {
     title: "Enerjinin geleceği",
     bullets: ["Güneşten şebekeye uzanan yolculuk"],
@@ -39,27 +52,87 @@ const legacyKey = "ai-presentation-studio:deck:v2";
 const welcome = [
   {
     who: "Stüdyo",
-    text: "Bir konu ve slayt sayısı yaz. Belirli bir slaytı da düzenleyebilirsin. Örneğin “2. sayfaya kar ekle”.",
+    text: "Bir sunum iste ya da tuvalde bir öğe seç. “Sağa 60”, “30 derece döndür” veya “metin ekle: Gelecek” yazabilirsin.",
   },
 ];
-function clean(slide: Slide): Slide {
+function remote(s: Slide): LegacySlide {
+  const {
+    title,
+    bullets,
+    animation,
+    overlay,
+    aspectRatio,
+    layout,
+    theme,
+    logoUrl,
+    imageUrl,
+    credit,
+  } = s;
   return {
-    ...slide,
-    title: slide.title.trim() || "Başlıksız",
-    bullets: slide.bullets.map((b) => b.trim()).filter(Boolean),
-  };
-}
-function remote(slide: Slide): Slide {
-  const { imageUrl, logoUrl } = slide;
-  return {
-    ...clean(slide),
+    title,
+    bullets,
+    animation,
+    overlay,
+    aspectRatio,
+    layout,
+    theme,
+    credit,
     imageUrl: imageUrl?.startsWith("data:") ? undefined : imageUrl,
     logoUrl: logoUrl?.startsWith("data:") ? undefined : logoUrl,
   };
 }
 export default function Home() {
-  const [slides, setSlides] = useState(initial);
-  const [index, select] = useState(0);
+  const [frame, setFrame] = useState<Frame>(() => ({
+    slides: initial.map(migrateSlide),
+    index: 0,
+    id: "",
+  }));
+  const latest = useRef(frame);
+  const { slides, index, id } = frame;
+  const past = useRef<Frame[]>([]),
+    future = useRef<Frame[]>([]);
+  const group = useRef({ name: "", time: 0 });
+  function show(next: Frame) {
+    latest.current = next;
+    setFrame(next);
+  }
+  function commit(next: Frame, key = "") {
+    const old = latest.current;
+    if (next === old) return;
+    const now = Date.now();
+    if (!key || key !== group.current.name || now - group.current.time > 750) {
+      past.current = [...past.current.slice(-79), old];
+    }
+    group.current = { name: key, time: now };
+    future.current = [];
+    show(next);
+  }
+  function act(action: Action, key?: string) {
+    const f = latest.current;
+    commit(apply(f, action), key ? [f.index, f.id, key].join("/") : undefined);
+  }
+  function history(redo = false) {
+    const from = redo ? future : past,
+      to = redo ? past : future;
+    const next = from.current.pop();
+    if (next) {
+      to.current.push(latest.current);
+      group.current.name = "";
+      show(next);
+    }
+  }
+  function select(value: number | ((n: number) => number)) {
+    const f = latest.current;
+    group.current.name = "";
+    show({
+      ...f,
+      index: typeof value === "number" ? value : value(f.index),
+      id: "",
+    });
+  }
+  function choose(id: string) {
+    show({ ...latest.current, id });
+  }
   const [prompt, setPrompt] = useState("");
   const [busy, setBusy] = useState(false);
 
@@ -78,8 +151,11 @@ export default function Home() {
       if (raw) {
         const data = deckSchema.parse(JSON.parse(raw));
         if (!current) migrating.current = raw;
-        setSlides(data.slides);
-        select(data.index);
+        show({
+          slides: data.slides.map(migrateSlide),
+          index: data.index,
+          id: "",
+        });
       }
     } catch {
       setChat([
@@ -95,7 +171,7 @@ export default function Home() {
     try {
       localStorage.setItem(
         storageKey,
-        JSON.stringify({ slides: slides.map(clean), index }),
+        JSON.stringify({ version: 3, slides, index }),
       );
       if (
         migrating.current &&
@@ -132,23 +208,77 @@ export default function Home() {
   function reset() {
     if (locked || !window.confirm("Mevcut sunum ve sohbet silinsin mi?"))
       return;
-    setSlides([
-      {
-        title: "Yeni sunum",
-        bullets: [],
-        animation: "none",
-        aspectRatio: "16:9",
-      },
-    ]);
-    select(0);
+    commit({
+      slides: [
+        migrateSlide({
+          title: "Yeni sunum",
+          bullets: [],
+          animation: "none",
+          aspectRatio: "16:9",
+        }),
+      ],
+      index: 0,
+      id: "",
+    });
     setChat(welcome);
     setPrompt("");
   }
-  function edit(patch: Partial<Slide>) {
-    setSlides((prev) =>
-      prev.map((s, i) => (i === index ? { ...s, ...patch } : s)),
-    );
-  }
+  useEffect(() => {
+    function keydown(e: KeyboardEvent) {
+      if (
+        locked ||
+        document.querySelector("dialog[open]") ||
+        (e.target instanceof HTMLElement &&
+          e.target.closest("input,textarea,select,[contenteditable=true]"))
+      )
+        return;
+      const key = e.key.toLowerCase();
+      if ((e.metaKey || e.ctrlKey) && (key === "z" || key === "y")) {
+        e.preventDefault();
+        history(key === "y" || e.shiftKey);
+        return;
+      }
+      if (key === "escape") {
+        choose("");
+        return;
+      }
+      const l = slides[index].layers.find((l) => l.id === id);
+      if (!l || l.locked) return;
+      if (key === "delete" || key === "backspace") {
+        e.preventDefault();
+        act({ op: "delete", id });
+      }
+      if ((e.ctrlKey || e.metaKey) && key === "d") {
+        e.preventDefault();
+        act({ op: "duplicate", id });
+      }
+      if (["arrowup", "arrowdown", "arrowleft", "arrowright"].includes(key)) {
+        e.preventDefault();
+        const d = e.shiftKey ? 10 : 1;
+        act(
+          {
+            op: "edit",
+            id,
+            patch: {
+              x: clamp(
+                l.x + (key === "arrowright" ? d : key === "arrowleft" ? -d : 0),
+                4 - l.w,
+                1276,
+              ),
+              y: clamp(
+                l.y + (key === "arrowdown" ? d : key === "arrowup" ? -d : 0),
+                4 - l.h,
+                716,
+              ),
+            },
+          },
+          "keys",
+        );
+      }
+    }
+    window.addEventListener("keydown", keydown);
+    return () => window.removeEventListener("keydown", keydown);
+  });
   const log = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (log.current) log.current.scrollTop = log.current.scrollHeight;
@@ -159,11 +289,42 @@ export default function Home() {
     setPrompt("");
     setChat((c) => [...c, { who: "Sen", text: command }]);
     try {
+      if (
+        ["geri al", "yinele", "ileri al"].includes(
+          command.trim().toLocaleLowerCase("tr-TR"),
+        )
+      ) {
+        history(command.trim().toLocaleLowerCase("tr-TR") !== "geri al");
+        return;
+      }
+      const local = runCommand(latest.current, command);
+      if (local) {
+        const changed = local.slides !== latest.current.slides;
+        if (changed) commit(local);
+        setChat((c) => [
+          ...c,
+          {
+            who: "Tuval",
+            text: changed
+              ? "Katman düzeni güncellendi."
+              : "Değişiklik yapılmadı. Katman kilidini kontrol edin.",
+          },
+        ]);
+        return;
+      }
       const r = await fetch(apiUrl("/api/agent"), {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           slides: slides.map(remote),
+          selected: id,
+          canvas: slides.map((s) => ({
+            background: s.background,
+            layers: s.layers.map(({ src, credit, text, ...rest }) => ({
+              ...rest,
+              text: text?.slice(0, 180),
+            })),
+          })),
           index,
           prompt: command,
         }),
@@ -178,19 +339,26 @@ export default function Home() {
         return;
       }
       const deck = deckSchema.parse(data);
-      // Uploaded images remain in this browser across text-only edits.
-      setSlides(
-        deck.slides.map((s, i) =>
-          data.replaced
-            ? s
-            : {
-                ...s,
-                imageUrl: s.imageUrl ?? slides[i]?.imageUrl,
-                logoUrl: s.logoUrl ?? slides[i]?.logoUrl,
-              },
+      let output: Frame = {
+        slides: deck.slides.map((reply, i) =>
+          data.replaced || !slides[i]
+            ? migrateSlide(reply)
+            : mergeAgent(slides[i], remote(slides[i]), reply),
         ),
-      );
-      select(deck.index);
+        index: deck.index,
+        id: data.replaced || deck.index !== index ? "" : id,
+      };
+      let applied = 0;
+      for (const tool of canvasTool.array().parse(data.edits ?? [])) {
+        const next = applyTool(output, tool);
+        if (next.slides !== output.slides) applied++;
+        output = next;
+      }
+      if (data.edits?.length)
+        data.message = applied
+          ? applied + " katman işlemi uygulandı."
+          : "Hedef katman kilitli veya bulunamadı.";
+      commit(output);
       setChat((c) => [
         ...c,
         {
@@ -209,7 +377,7 @@ export default function Home() {
     }
   }
   const slide = slides[index];
-  const deck = slides.map(clean);
+  const deck = slides;
   return (
     <main className="flex min-h-dvh flex-col xl:h-dvh">
       <header className="flex flex-wrap items-center gap-3 border-b border-slate-200 bg-white px-6 py-4 font-bold tracking-tight">
@@ -234,8 +402,7 @@ export default function Home() {
           disabled={locked}
           onWorking={setWorking}
           restore={(restored, active) => {
-            setSlides(restored);
-            select(active);
+            commit({ slides: restored, index: active, id: "" });
             setChat(welcome);
             setPrompt("");
           }}
@@ -318,13 +485,50 @@ export default function Home() {
         </aside>
         <section className="order-1 grid min-w-0 place-items-center overflow-auto p-4 md:order-2 lg:p-7">
           <div className="w-full max-w-[min(1100px,115dvh)] min-w-0">
-            <div className="mb-4 flex justify-between text-sm font-semibold">
-              <span>Canlı önizleme</span>
-              <span className="text-slate-500">16:9</span>
+            <div className="mb-6 flex flex-wrap items-center gap-2 text-sm font-semibold">
+              <span className="mr-auto">Tuval · 16:9</span>
+              <button
+                disabled={locked || !past.current.length}
+                onClick={() => history()}
+              >
+                ↶ Geri al
+              </button>
+              <button
+                disabled={locked || !future.current.length}
+                onClick={() => history(true)}
+              >
+                ↷ Yinele
+              </button>
+              <button
+                disabled={locked || slides.length >= 12}
+                onClick={() => {
+                  const next = slides.slice();
+                  next.splice(
+                    index + 1,
+                    0,
+                    migrateSlide({
+                      title: "Yeni slayt",
+                      bullets: [],
+                      animation: "none",
+                      aspectRatio: "16:9",
+                    }),
+                  );
+                  commit({ slides: next, index: index + 1, id: "" });
+                }}
+              >
+                + Slayt
+              </button>
             </div>
             <SlideCanvas
               key={index + "-" + (slide.overlay ?? slide.animation)}
-              slide={clean(slide)}
+              slide={slide}
+              selected={id}
+              onSelect={locked ? undefined : choose}
+              onEdit={
+                locked
+                  ? undefined
+                  : (id, patch) => act({ op: "edit", id, patch })
+              }
               index={index}
             />
             {slide.credit && (
@@ -366,23 +570,9 @@ export default function Home() {
                   className="w-32 shrink-0 truncate text-xs text-left p-1.5 aria-current:border-indigo-500 aria-current:bg-white aria-current:text-indigo-700 aria-current:ring-1 aria-current:ring-inset aria-current:ring-indigo-500"
                   onClick={() => select(i)}
                 >
-                  <span className="mb-1 flex aspect-video items-center overflow-hidden rounded-md bg-linear-to-br from-slate-900 via-slate-700 to-orange-300 text-[9px] font-semibold text-white relative">
-                    {s.imageUrl && (
-                      <img
-                        alt=""
-                        className="absolute inset-0 size-full object-cover opacity-65"
-                        referrerPolicy="no-referrer"
-                        key={s.imageUrl}
-                        src={s.imageUrl}
-                        onError={(e) => {
-                          e.currentTarget.hidden = true;
-                        }}
-                      />
-                    )}
-                    <span className="relative whitespace-normal line-clamp-2 px-2 drop-shadow-lg">
-                      {s.title}
-                    </span>
-                  </span>
+                  <div className="mb-1 pointer-events-none" aria-hidden>
+                    <SlideCanvas slide={s} index={i} mini />
+                  </div>
                   {i + 1} · {s.title || "Başlıksız"}
                 </button>
               ))}
@@ -395,7 +585,9 @@ export default function Home() {
             slide={slide}
             index={index}
             disabled={locked}
-            onChange={edit}
+            id={id}
+            onSelect={choose}
+            act={act}
             onUploading={setUploading}
           />
         </div>
